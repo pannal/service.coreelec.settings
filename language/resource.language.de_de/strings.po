@@ -2278,3 +2278,11 @@ msgstr "Paketfehler (vor %d Std. erkannt)"
 msgctxt "#33807"
 msgid "Packet errors (seen %d days ago)"
 msgstr "Paketfehler (vor %d Tagen erkannt)"
+
+msgctxt "#33808"
+msgid "Ethernet error notifications"
+msgstr "Benachrichtigungen bei Ethernet-Fehlern"
+
+msgctxt "#33809"
+msgid "Warn once per Kodi session about Ethernet packet errors. During playback, show a notification and offer to fix the problem afterward if errors persist. You can always run Fix Ethernet manually."
+msgstr "Einmal pro Kodi-Sitzung vor Ethernet-Paketfehlern warnen. Während der Wiedergabe erscheint ein Hinweis. Bestehen die Fehler danach weiterhin, wird eine Reparatur angeboten. Sie können „Ethernet reparieren“ jederzeit manuell starten."

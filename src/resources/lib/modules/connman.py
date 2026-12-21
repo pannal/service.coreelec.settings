@@ -490,6 +490,13 @@ class connman(modules.Module):
                 'action': 'calibrate_ethernet',
                 'type': 'button',
                 'InfoText': 33791,
+            }, 'CalibrationNotifications': {
+                'order': 5,
+                'name': 33808,
+                'value': '1',
+                'action': 'set_calibration_notifications',
+                'type': 'bool',
+                'InfoText': 33809,
             }, 'Powered': {
                 'order': 1,
                 'name': 32105,
@@ -789,7 +796,8 @@ class connman(modules.Module):
         for name, value in values.items():
             settings[name]['value'] = value
         settings['CalibrationTiming']['InfoText'] = info
-        for name in ('CalibrationHealth', 'CalibrationTiming', 'Calibration'):
+        settings['CalibrationNotifications']['value'] = '1' if ethernet_calibration.notifications_enabled() else '0'
+        for name in ('CalibrationHealth', 'CalibrationTiming', 'Calibration', 'CalibrationNotifications'):
             if supported:
                 settings[name].pop('hidden', None)
             else:
@@ -800,6 +808,10 @@ class connman(modules.Module):
     def calibrate_ethernet(self, **kwargs):
         ethernet_calibration.open_menu()
         self.menu_loader()
+
+    @log.log_function()
+    def set_calibration_notifications(self, listItem):
+        ethernet_calibration.set_notifications_enabled(listItem.getProperty('value') == '1')
 
     @log.log_function()
     def open_context_menu(self, listItem):

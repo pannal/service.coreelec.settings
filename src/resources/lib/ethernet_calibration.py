@@ -40,7 +40,7 @@ LINK_CHECK_PHASES = ('cleared', 'restored', 'manually_set', 'cancelled', 'failed
                      'corruption', 'inconclusive', 'public_complete')
 CONTROL_PHASES = ('clearing', 'restoring', 'manual_saving')
 READER_STOP_SECONDS = 3
-PROMPT_SNOOZE_SECONDS = 6 * 3600
+PROMPT_STATE = 'service.coreelec.settings.ethernet.prompt'
 RECOVERY_MENU = ((33637, 'restore'), (33638, 'clear'), (33686, 'manual'))
 MENU = ((33792, 'automatic'), (33793, 'share'), (33794, 'iperf')) + RECOVERY_MENU
 SHARE_RESULT = {'no_timing': 33772, 'no_traffic': 33773, 'too_slow': 33774, 'not_onboard': 33775}
@@ -873,59 +873,64 @@ def open_dialog():
             reader.stop()
 
 
+def notifications_enabled():
+    return oe.read_setting('ethernet', 'calibration_prompt') != 'never'
+
+
+def set_notifications_enabled(enabled):
+    oe.write_setting('ethernet', 'calibration_prompt', 'ask' if enabled else 'never')
+
+
 class CorruptionWatch:
-    """Offers Fix Ethernet once when packet errors appear; never starts a test by itself."""
+    """Offer Fix Ethernet once per Kodi session, deferring the dialog during playback."""
 
     def __init__(self):
-        self.last = None
-        self.pending = False
-        self.snoozed_until = None
+        # The Home window survives a service restart but not a Kodi restart.
+        self.state = xbmcgui.Window(10000).getProperty(PROMPT_STATE)
 
-    def enabled(self):
-        return oe.read_setting('ethernet', 'calibration_prompt') != 'never'
-
-    def snoozed(self):
-        return self.snoozed_until is not None and time.monotonic() < self.snoozed_until
+    def mark(self, state):
+        self.state = state
+        xbmcgui.Window(10000).setProperty(PROMPT_STATE, state)
 
     def poll(self):
+        if self.state == 'done':
+            return
         try:
             status = request('status')
         except (OSError, ValueError) as error:
             log.log('Ethernet health unavailable: %s' % error, log.DEBUG)
             return
-        if not status.get('supported') or status.get('busy'):
-            self.last = None
-            return
         health = status.get('health', {})
-        # A retained verdict from an earlier window or boot is not new corruption to prompt about.
-        state = 'retained_corruption' if health.get('retained') and health.get('state') == 'corruption' \
-            else health.get('state')
-        if state == 'corruption' and self.last != 'corruption' and self.enabled() and not self.snoozed():
-            self.pending = True
-            if xbmc.Player().isPlaying():
-                ui_tools.notification(oe._(33779))
-        self.last = state
-        if self.pending and not xbmc.Player().isPlaying():
-            self.pending = False
-            # Errors seen during playback may have cleared or become an older, retained verdict.
-            if state != 'corruption' or not self.enabled():
-                return
-            choice = xbmcgui.Dialog().yesnocustom(oe._(TITLE), oe._(33780), oe._(33786),
-                                                  oe._(33785), oe._(33788))
-            if choice == 2:
-                oe.write_setting('ethernet', 'calibration_prompt', 'never')
-            elif choice == 1:
-                # Same lock as opening Settings; a failed or cancelled PIN does nothing.
-                if oe.pin_unlocked():
-                    open_menu()
-            else:
-                # "Not now": don't ask again while health flaps; a restart asks again.
-                self.snoozed_until = time.monotonic() + PROMPT_SNOOZE_SECONDS
+        live = (status.get('supported') and not status.get('busy') and
+                health.get('state') == 'corruption' and not health.get('retained'))
+        if not live and self.state != 'pending':
+            return
+
+        playing = xbmc.Player().isPlaying()
+        if self.state == 'pending' and playing:
+            return
+        if not live or not notifications_enabled():
+            # A dropped follow-up must not re-arm the playback notification.
+            if self.state == 'pending':
+                self.mark('done')
+            return
+        if playing:
+            self.mark('pending')
+            ui_tools.notification(oe._(33779))
+            return
+
+        self.mark('done')
+        choice = xbmcgui.Dialog().yesnocustom(oe._(TITLE), oe._(33780), oe._(33786),
+                                              oe._(33785), oe._(33788))
+        if choice == 2:
+            set_notifications_enabled(False)
+        elif choice == 1 and oe.pin_unlocked():
+            open_menu()
 
 
 def watch(monitor, interval=30):
     watcher = CorruptionWatch()
-    while not monitor.waitForAbort(interval):
+    while watcher.state != 'done' and not monitor.waitForAbort(interval):
         watcher.poll()
 
 

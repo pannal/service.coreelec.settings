@@ -2190,3 +2190,11 @@ msgstr ""
 msgctxt "#33807"
 msgid "Packet errors (seen %d days ago)"
 msgstr ""
+
+msgctxt "#33808"
+msgid "Ethernet error notifications"
+msgstr ""
+
+msgctxt "#33809"
+msgid "Warn once per Kodi session about Ethernet packet errors. During playback, show a notification and offer to fix the problem afterward if errors persist. You can always run Fix Ethernet manually."
+msgstr ""

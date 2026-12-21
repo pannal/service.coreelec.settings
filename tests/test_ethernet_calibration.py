@@ -63,8 +63,11 @@ class EthernetDialogTests(unittest.TestCase):
         rows = ast.literal_eval(ethernet)['settings']
         self.assertTrue({'CalibrationProfile', 'CalibrationTest', 'CalibrationManual'}.isdisjoint(rows))
         self.assertEqual(rows['Calibration']['action'], 'calibrate_ethernet')
+        toggle = rows['CalibrationNotifications']
+        self.assertEqual((toggle['name'], toggle['InfoText'], toggle['type']), (33808, 33809, 'bool'))
         self.assertNotIn('CalibrationAdvanced', rows)
         methods = {node.name for node in module.body if isinstance(node, ast.FunctionDef)}
+        self.assertIn(toggle['action'], methods)
         self.assertIn('calibrate_ethernet', methods)
         self.assertNotIn('calibrate_ethernet_advanced', methods)
         self.assertEqual(rows['CalibrationTiming']['name'], 33732)
@@ -466,6 +469,47 @@ class EthernetDialogTests(unittest.TestCase):
         self.assertEqual(window.calibration_rows, {})
         self.assertEqual(window.calibration_positions, {})
         window.getControl.return_value.getListItem.assert_not_called()
+
+    def test_notification_toggle_round_trips_the_existing_opt_out(self):
+        tree = ast.parse((Path(__file__).resolve().parents[1] /
+                          'src/resources/lib/modules/connman.py').read_text())
+        module = next(node for node in tree.body if isinstance(node, ast.ClassDef) and
+                      node.name == 'connman')
+        methods = [node for node in module.body if isinstance(node, ast.FunctionDef) and
+                   node.name in ('menu_loader', 'set_calibration_notifications')]
+        dbus = mock.Mock(PATH_TECH_ETHERNET='wired', PATH_TECH_WIFI='wifi')
+        dbus.manager_get_technologies.return_value = [('wired', {})]
+        namespace = {'oe': oe, 'log': log, 'ethernet_calibration': client, 'dbus_connman': dbus}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), '<connman>', 'exec'), namespace)
+        rows = {key: {} for key in ('CalibrationHealth', 'CalibrationTiming', 'Calibration',
+                                    'CalibrationNotifications')}
+        menu = types.SimpleNamespace(struct={'wired': {'settings': rows}, 'wifi': {},
+                                             'Timeservers': {'settings': {}}})
+        saved = {}
+        toggle = rows['CalibrationNotifications']
+        with mock.patch.object(oe, 'winOeMain', create=True), \
+                mock.patch.object(oe, 'read_setting', create=True, side_effect=lambda *k: saved.get(k)), \
+                mock.patch.object(oe, 'write_setting', create=True,
+                                  side_effect=lambda m, k, v: saved.__setitem__((m, k), v)):
+            def reload_menu():
+                namespace['menu_loader'](menu, menuItem=mock.Mock())
+                return toggle['value']
+
+            self.assertEqual(reload_menu(), '1')
+            self.assertEqual(saved, {})
+            saved['ethernet', 'calibration_prompt'] = 'never'
+            self.assertEqual(reload_menu(), '0')
+            for value, expected in (('1', 'ask'), ('0', 'never')):
+                item = mock.Mock()
+                item.getProperty.side_effect = {'value': value}.__getitem__
+                namespace['set_calibration_notifications'](menu, listItem=item)
+                self.assertEqual(saved, {('ethernet', 'calibration_prompt'): expected})
+                self.assertEqual(reload_menu(), value)
+                self.assertNotIn('hidden', toggle)
+            self.status['supported'] = False
+            reload_menu()
+            self.assertEqual(toggle['hidden'], 'true')
+            dbus.technology_set_powered.assert_not_called()
 
     def test_polling_is_scoped_to_visible_network_settings(self):
         tree = ast.parse((Path(__file__).resolve().parents[1] /
@@ -1064,6 +1108,10 @@ class FixEthernetTests(unittest.TestCase):
 
     def setUp(self):
         self.addCleanup(mock.patch.stopall)
+        self.home = {}
+        window = mock.patch.object(client.xbmcgui, 'Window', create=True).start()
+        window.return_value.getProperty.side_effect = lambda key: self.home.get(key, '')
+        window.return_value.setProperty.side_effect = self.home.__setitem__
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.root = self.folder.name + '/'
@@ -1361,7 +1409,7 @@ class FixEthernetTests(unittest.TestCase):
         watch = client.CorruptionWatch()
         health = lambda state: {'supported': True, 'busy': False, 'health': {'state': state}}
         playing.return_value = True
-        for state in ('healthy', 'corruption', 'corruption'):
+        for state in ('healthy', 'corruption', 'corruption', 'healthy', 'corruption'):
             self.request.return_value = health(state)
             watch.poll()
         notify.assert_called_once_with('33779')
@@ -1373,10 +1421,14 @@ class FixEthernetTests(unittest.TestCase):
         fix.assert_called_once_with()
         self.dialog.yesnocustom.assert_called_once_with('33620', '33780', '33786', '33785', '33788')
         self.dialog.yesnocustom.return_value = 2
+        self.home.clear()  # A new Kodi session can offer the fix again.
+        watch = client.CorruptionWatch()
         for state in ('healthy', 'corruption'):
             self.request.return_value = health(state)
             watch.poll()
         self.assertEqual(settings, {'calibration_prompt': 'never'})
+        self.home.clear()
+        watch = client.CorruptionWatch()
         for state in ('healthy', 'corruption'):
             self.request.return_value = health(state)
             watch.poll()
@@ -1589,6 +1641,9 @@ class FixEthernetTests(unittest.TestCase):
         fix.assert_not_called()
         client.oe.pin_unlocked.return_value = True
         self.flap(watch)
+        fix.assert_not_called()
+        self.home.clear()
+        self.flap(client.CorruptionWatch())
         fix.assert_called_once_with()
 
     def test_retained_packet_errors_do_not_prompt_again_after_a_restart(self):
@@ -1612,7 +1667,7 @@ class FixEthernetTests(unittest.TestCase):
         client.xbmc.Player.isPlaying.return_value = True
         self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': 'corruption'}}
         watch.poll()
-        self.assertTrue(watch.pending)
+        self.assertEqual(watch.state, 'pending')
         self.dialog.yesnocustom.assert_not_called()
         client.xbmc.Player.isPlaying.return_value = False
         self.request.return_value = {'supported': True, 'busy': False, 'health': later}
@@ -1623,13 +1678,13 @@ class FixEthernetTests(unittest.TestCase):
     def test_a_deferred_prompt_is_dropped_after_recovery(self):
         watch, fix = self.deferred_prompt({'state': 'healthy'})
         self.dialog.yesnocustom.assert_not_called()
-        self.assertFalse(watch.pending)
+        self.assertEqual(watch.state, 'done')
         fix.assert_not_called()
 
     def test_a_deferred_prompt_is_dropped_when_only_retained_errors_remain(self):
         watch, fix = self.deferred_prompt({'state': 'corruption', 'retained': True, 'measured_at': 5})
         self.dialog.yesnocustom.assert_not_called()
-        self.assertFalse(watch.pending)
+        self.assertEqual(watch.state, 'done')
         fix.assert_not_called()
 
     def test_a_deferred_prompt_opens_when_errors_continue_after_playback(self):
@@ -1643,11 +1698,58 @@ class FixEthernetTests(unittest.TestCase):
         for _ in range(3):
             self.flap(watch)
         self.assertEqual(self.dialog.yesnocustom.call_count, 1)
-        watch.snoozed_until = time.monotonic() - 1
-        self.flap(watch)
+        with mock.patch.object(client.time, 'monotonic', return_value=time.monotonic() + 86400):
+            self.flap(watch)
+            self.flap(client.CorruptionWatch())
+        self.assertEqual(self.dialog.yesnocustom.call_count, 1)
+        self.home.clear()
+        self.flap(client.CorruptionWatch())
         self.assertEqual(self.dialog.yesnocustom.call_count, 2)
         fix.assert_not_called()
 
+    def test_intermittent_errors_notify_once_and_defer_only_one_dialog(self):
+        watch, fix = self.watcher()
+        notify = mock.patch.object(client.ui_tools, 'notification').start()
+        client.xbmc.Player.isPlaying.return_value = True
+        self.dialog.yesnocustom.return_value = 1
+        self.flap(watch)
+        for change in ({'busy': True}, {'supported': False},
+                       {'health': {'state': 'corruption', 'retained': True}},
+                       {'health': {'state': 'link_down'}}):
+            self.request.return_value = dict(self.status, **change)
+            watch.poll()
+            self.flap(watch)
+        watch = client.CorruptionWatch()  # Settings service restarted during playback.
+        self.flap(watch)
+        notify.assert_called_once_with('33779')
+        self.dialog.yesnocustom.assert_not_called()
+        client.xbmc.Player.isPlaying.return_value = False
+        watch.poll()
+        self.flap(watch)
+        client.xbmc.Player.isPlaying.return_value = True
+        self.flap(client.CorruptionWatch())
+        notify.assert_called_once_with('33779')
+        self.dialog.yesnocustom.assert_called_once()
+        fix.assert_called_once_with()
+
+    def test_disabling_notifications_blocks_both_paths_and_pending_dialog(self):
+        watch, fix = self.watcher()
+        notify = mock.patch.object(client.ui_tools, 'notification').start()
+        client.oe.read_setting.return_value = 'never'
+        self.flap(watch)
+        client.xbmc.Player.isPlaying.return_value = True
+        self.flap(watch)
+        notify.assert_not_called()
+        client.oe.read_setting.return_value = 'ask'
+        watch.poll()
+        notify.assert_called_once_with('33779')
+        client.oe.read_setting.return_value = 'never'
+        client.xbmc.Player.isPlaying.return_value = False
+        watch.poll()
+        client.oe.read_setting.return_value = 'ask'
+        self.flap(watch)
+        self.dialog.yesnocustom.assert_not_called()
+        fix.assert_not_called()
 
     def test_cancel_while_the_search_finishes_is_not_lost(self):
         mock.patch.object(client, 'pause_playback').start()
