@@ -1407,10 +1407,9 @@ class FixEthernetTests(unittest.TestCase):
         fix = mock.patch.object(client, 'open_menu').start()
         notify = mock.patch.object(client.ui_tools, 'notification').start()
         watch = client.CorruptionWatch()
-        health = lambda state: {'supported': True, 'busy': False, 'health': {'state': state}}
         playing.return_value = True
         for state in ('healthy', 'corruption', 'corruption', 'healthy', 'corruption'):
-            self.request.return_value = health(state)
+            self.request.return_value = self.health_status(state)
             watch.poll()
         notify.assert_called_once_with('33779')
         self.dialog.yesnocustom.assert_not_called()
@@ -1423,15 +1422,11 @@ class FixEthernetTests(unittest.TestCase):
         self.dialog.yesnocustom.return_value = 2
         self.home.clear()  # A new Kodi session can offer the fix again.
         watch = client.CorruptionWatch()
-        for state in ('healthy', 'corruption'):
-            self.request.return_value = health(state)
-            watch.poll()
+        self.flap(watch)
         self.assertEqual(settings, {'calibration_prompt': 'never'})
         self.home.clear()
         watch = client.CorruptionWatch()
-        for state in ('healthy', 'corruption'):
-            self.request.return_value = health(state)
-            watch.poll()
+        self.flap(watch)
         self.assertEqual(self.dialog.yesnocustom.call_count, 2)
         self.assertEqual(fix.call_count, 1)
 
@@ -1628,10 +1623,48 @@ class FixEthernetTests(unittest.TestCase):
         mock.patch.object(client.xbmc.Player, 'isPlaying', create=True, return_value=False).start()
         return client.CorruptionWatch(), mock.patch.object(client, 'open_menu').start()
 
+    @staticmethod
+    def health_status(state, errors=3):
+        return {'supported': True, 'busy': False,
+                'health': {'state': state, 'window_seconds': 60,
+                           'crc_delta': errors if state == 'corruption' else 0}}
+
     def flap(self, watch):
         for state in ('healthy', 'corruption'):
-            self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': state}}
+            self.request.return_value = self.health_status(state)
             watch.poll()
+
+    def test_isolated_errors_stay_visible_without_using_the_session_warning(self):
+        watch, fix = self.watcher()
+        notify = mock.patch.object(client.ui_tools, 'notification').start()
+        for playing in (True, False):
+            client.xbmc.Player.isPlaying.return_value = playing
+            for count in (1, 1, 1, 2, 2, None, '3'):
+                status = self.health_status('corruption', count)
+                self.request.return_value = status
+                watch.poll()
+                self.assertIn('33622', client.row_values(status)['CalibrationHealth'])
+        notify.assert_not_called()
+        self.dialog.yesnocustom.assert_not_called()
+        self.assertEqual(self.home, {})
+        self.request.return_value = self.health_status('corruption', 3)
+        watch.poll()
+        self.dialog.yesnocustom.assert_called_once()
+        fix.assert_not_called()
+
+    def test_playback_warning_counts_errors_in_one_window_only(self):
+        watch, _ = self.watcher()
+        notify = mock.patch.object(client.ui_tools, 'notification').start()
+        client.xbmc.Player.isPlaying.return_value = True
+        for count in (1, 2, 1, 2):
+            self.request.return_value = self.health_status('corruption', count)
+            watch.poll()
+        notify.assert_not_called()
+        for count in (3, 4, 12):
+            self.request.return_value = self.health_status('corruption', count)
+            watch.poll()
+        notify.assert_called_once_with('33779')
+        self.dialog.yesnocustom.assert_not_called()
 
     def test_fix_now_from_the_error_prompt_needs_the_settings_pin(self):
         watch, fix = self.watcher(pin=False)
@@ -1650,12 +1683,12 @@ class FixEthernetTests(unittest.TestCase):
         watch, fix = self.watcher()
         self.dialog.yesnocustom.return_value = 0
         self.request.return_value = {'supported': True, 'busy': False,
-                                     'health': {'state': 'corruption', 'retained': True,
+                                     'health': {'state': 'corruption', 'retained': True, 'crc_delta': 8,
                                                 'measured_at': 5}}
         watch.poll()
         watch.poll()
         self.dialog.yesnocustom.assert_not_called()
-        self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': 'corruption'}}
+        self.request.return_value = self.health_status('corruption')
         watch.poll()
         self.assertEqual(self.dialog.yesnocustom.call_count, 1)
         fix.assert_not_called()
@@ -1665,7 +1698,7 @@ class FixEthernetTests(unittest.TestCase):
         watch, fix = self.watcher()
         self.dialog.yesnocustom.return_value = 1
         client.xbmc.Player.isPlaying.return_value = True
-        self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': 'corruption'}}
+        self.request.return_value = self.health_status('corruption')
         watch.poll()
         self.assertEqual(watch.state, 'pending')
         self.dialog.yesnocustom.assert_not_called()
@@ -1682,13 +1715,21 @@ class FixEthernetTests(unittest.TestCase):
         fix.assert_not_called()
 
     def test_a_deferred_prompt_is_dropped_when_only_retained_errors_remain(self):
-        watch, fix = self.deferred_prompt({'state': 'corruption', 'retained': True, 'measured_at': 5})
+        watch, fix = self.deferred_prompt({'state': 'corruption', 'retained': True,
+                                           'crc_delta': 9, 'measured_at': 5})
+        self.dialog.yesnocustom.assert_not_called()
+        self.assertEqual(watch.state, 'done')
+        fix.assert_not_called()
+
+    def test_a_deferred_prompt_expires_below_the_warning_threshold(self):
+        watch, fix = self.deferred_prompt({'state': 'corruption', 'crc_delta': 2})
+        self.flap(watch)
         self.dialog.yesnocustom.assert_not_called()
         self.assertEqual(watch.state, 'done')
         fix.assert_not_called()
 
     def test_a_deferred_prompt_opens_when_errors_continue_after_playback(self):
-        watch, fix = self.deferred_prompt({'state': 'corruption'})
+        watch, fix = self.deferred_prompt({'state': 'corruption', 'crc_delta': 3})
         self.assertEqual(self.dialog.yesnocustom.call_count, 1)
         fix.assert_called_once_with()
 
@@ -1714,7 +1755,7 @@ class FixEthernetTests(unittest.TestCase):
         self.dialog.yesnocustom.return_value = 1
         self.flap(watch)
         for change in ({'busy': True}, {'supported': False},
-                       {'health': {'state': 'corruption', 'retained': True}},
+                       {'health': {'state': 'corruption', 'retained': True, 'crc_delta': 3}},
                        {'health': {'state': 'link_down'}}):
             self.request.return_value = dict(self.status, **change)
             watch.poll()

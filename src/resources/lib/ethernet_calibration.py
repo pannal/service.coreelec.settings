@@ -41,6 +41,7 @@ LINK_CHECK_PHASES = ('cleared', 'restored', 'manually_set', 'cancelled', 'failed
 CONTROL_PHASES = ('clearing', 'restoring', 'manual_saving')
 READER_STOP_SECONDS = 3
 PROMPT_STATE = 'service.coreelec.settings.ethernet.prompt'
+PROMPT_MIN_CRC_ERRORS = 3
 RECOVERY_MENU = ((33637, 'restore'), (33638, 'clear'), (33686, 'manual'))
 MENU = ((33792, 'automatic'), (33793, 'share'), (33794, 'iperf')) + RECOVERY_MENU
 SHARE_RESULT = {'no_timing': 33772, 'no_traffic': 33773, 'too_slow': 33774, 'not_onboard': 33775}
@@ -901,19 +902,26 @@ class CorruptionWatch:
             log.log('Ethernet health unavailable: %s' % error, log.DEBUG)
             return
         health = status.get('health', {})
-        live = (status.get('supported') and not status.get('busy') and
-                health.get('state') == 'corruption' and not health.get('retained'))
-        if not live and self.state != 'pending':
+        # The service counts errors since the start of its measurement window.
+        # Several polls can report the same error. Never add their deltas.
+        errors = health.get('crc_delta')
+        warn = (status.get('supported') and not status.get('busy') and
+                health.get('state') == 'corruption' and not health.get('retained') and
+                type(errors) is int and errors >= PROMPT_MIN_CRC_ERRORS)
+        if not warn and self.state != 'pending':
             return
 
         playing = xbmc.Player().isPlaying()
         if self.state == 'pending' and playing:
             return
-        if not live or not notifications_enabled():
+        if not warn or not notifications_enabled():
             # A dropped follow-up must not re-arm the playback notification.
             if self.state == 'pending':
                 self.mark('done')
             return
+        log.log('Fix Ethernet %s: crc_delta=%d window_seconds=%s rx_bytes=%s measured_at=%s' %
+                ('notification' if playing else 'dialog', errors, health.get('window_seconds'),
+                 health.get('rx_bytes'), health.get('measured_at')), log.INFO)
         if playing:
             self.mark('pending')
             ui_tools.notification(oe._(33779))

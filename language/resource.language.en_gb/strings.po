@@ -2196,5 +2196,5 @@ msgid "Ethernet error notifications"
 msgstr ""
 
 msgctxt "#33809"
-msgid "Warn once per Kodi session about Ethernet packet errors. During playback, show a notification and offer to fix the problem afterward if errors persist. You can always run Fix Ethernet manually."
+msgid "Warn once per Kodi session if a measurement detects at least three Ethernet CRC errors. During playback, show a notification and offer a fix afterward if errors persist. You can always run Fix Ethernet manually."
 msgstr ""
