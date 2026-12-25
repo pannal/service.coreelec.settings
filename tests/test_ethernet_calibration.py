@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 import ast
+import io
 import itertools
 import json
 from contextlib import closing
@@ -29,6 +30,7 @@ formats.update(dict.fromkeys((33733, 33734, 33737, 33740, 33741, 33743, 33744,
                              33745, 33746, 33747), ' %s'))
 formats.update({33735: ' %s %s', 33736: ' %s %s', 33755: ' %s %s', 33767: ' %s %s'})
 formats.update(dict.fromkeys((33770, 33771, 33782, 33796), ' %s'))
+formats.update(dict.fromkeys(range(33812, 33816), ' %s %s'))
 oe = types.SimpleNamespace(_=lambda number: str(number) + formats.get(number, ''), __cwd__='addon-path')
 log = types.SimpleNamespace(log=mock.Mock(), DEBUG=0, INFO=1, WARNING=2, ERROR=3,
                             log_function=lambda: lambda function: function)
@@ -1122,6 +1124,7 @@ class FixEthernetTests(unittest.TestCase):
                             'listdir': self.listdir}.items():
             mock.patch.object(client.xbmcvfs, name, value, create=True).start()
         self.dialog = mock.Mock()
+        self.dialog.select.return_value = 0
         mock.patch.object(client.xbmcgui, 'Dialog', return_value=self.dialog).start()
         mock.patch.object(client.xbmcgui, 'DialogProgress', create=True).start()
         client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = False
@@ -1161,6 +1164,48 @@ class FixEthernetTests(unittest.TestCase):
         self.assertEqual(client.choose_file(), 'smb://user:secret@nas/films/big.mkv')
         self.assertEqual(Path(self.root, 'MyVideos131.db').read_bytes(), before)
         self.assertEqual(client.masked('smb://user:secret@nas/films/big.mkv'), 'smb://***@nas/films/big.mkv')
+
+    def mount_table(self):
+        data = r"""1 0 8:1 / / rw - ext4 /dev/sda1 rw
+20 1 0:44 / /storage/TV\040Shows rw shared:4 - nfs4 nas:/tv rw,clientaddr=192.0.2.7,addr=192.0.2.11
+21 20 8:2 / /storage/TV\040Shows/local rw - ext4 /dev/sda2 rw
+22 1 0:45 / /storage/films rw - cifs //nas/films rw,srcaddr=192.0.2.9,addr=192.0.2.12
+23 1 0:46 /sub /storage/series rw - nfs nas:/shows rw,mountaddr=192.0.2.5,addr=192.0.2.13
+24 1 0:47 / /storage/missing rw - nfs nas:/other rw,mountaddr=192.0.2.5
+25 1 0:48 / /storage/v6 rw - cifs //nas/v6 rw,addr=2001:db8::1
+"""
+        with mock.patch('builtins.open', return_value=io.StringIO(data)):
+            return client.mounts()
+
+    def test_mount_paths_and_ipv4_server_options(self):
+        table = self.mount_table()
+        for root, addr in [('TV Shows', '192.0.2.11'), ('films', '192.0.2.12'), ('series', '192.0.2.13')]:
+            self.assertEqual(table['/storage/' + root][1], addr)
+            self.assertTrue(client.is_share('/storage/' + root + '/sub/movie.mkv', table))
+        for name in ('TV Shows/local', 'films2', 'films/../videos', 'missing', 'v6', 'videos'):
+            self.assertFalse(client.is_share('/storage/' + name + '/a.mkv', table))
+        with mock.patch('builtins.open', side_effect=OSError):
+            self.assertEqual(client.mounts(), {})
+        self.assertTrue(client.is_share('nfs://nas/movies/a.mkv', {}))
+
+    def test_recent_mounted_nfs_beats_older_smb_even_with_many_local_files(self):
+        self.database('MyVideos131.db', [('/storage/videos/', str(i), '2026-12-10') for i in range(25)] + [
+            ('/storage/TV Shows/local/', 'local.mkv', '2026-12-09'),
+            ('/storage/TV Shows/', 'new.mkv', '2026-12-08'),
+            ('smb://nas/films/', 'old.mkv', '2026-12-07')])
+        Stat.sizes = {'/storage/TV Shows/local/local.mkv': 3 * self.GB,
+                      '/storage/TV Shows/new.mkv': self.GB, 'smb://nas/films/old.mkv': 2 * self.GB}
+        with mock.patch.object(client, 'mounts', return_value=self.mount_table()):
+            self.assertEqual(client.choose_file(), '/storage/TV Shows/new.mkv')
+
+    def test_mounted_source_walk_ignores_nested_local_disk(self):
+        Path(self.root, 'sources.xml').write_text(
+            '<sources><video><source><path>/storage/TV Shows/</path></source></video></sources>')
+        self.tree = {'/storage/TV Shows/': (['local'], ['tv.mkv']),
+                     '/storage/TV Shows/local/': ([], ['local.mkv'])}
+        Stat.sizes = {'/storage/TV Shows/tv.mkv': self.GB, '/storage/TV Shows/local/local.mkv': 3 * self.GB}
+        with mock.patch.object(client, 'mounts', return_value=self.mount_table()):
+            self.assertEqual(client.choose_file(), '/storage/TV Shows/tv.mkv')
 
     def test_largest_video_in_the_played_source_is_the_fallback(self):
         self.database('MyVideos131.db', [('smb://nas/films/kids/', 'short.mkv', '2026-12-02 12:00:00')])
@@ -1202,7 +1247,66 @@ class FixEthernetTests(unittest.TestCase):
         self.assertEqual(self.start_calls(), [mock.call('start', backend='share', address='192.168.2.212')])
         self.progress.assert_called_once_with(reader=reader)
         reader.stop.assert_called_once()
-        self.dialog.select.assert_not_called()
+        self.dialog.select.assert_called_once_with('33765', ['33810', '33811'], preselect=0)
+
+    def test_manual_choice_skips_search_and_uses_actual_mount_id_for_route(self):
+        self.dialog.yesnocustom.return_value = 1
+        self.dialog.select.return_value = 1
+        movie = Path(self.root, 'movie.mkv')
+        movie.touch()
+        self.dialog.browse.return_value = str(movie)
+        with movie.open() as handle:
+            fields = Path('/proc/self/fdinfo/%d' % handle.fileno()).read_text().splitlines()
+        mount_id = next(line.split()[1] for line in fields if line.startswith('mnt_id:'))
+        table = {self.root: (mount_id, '192.0.2.12')}
+        mock.patch.object(client, 'mounts', return_value=table).start()
+        chooser = mock.patch.object(client, 'choose_file', return_value='smb://nas/a.mkv').start()
+        mock.patch.object(client, 'pause_playback').start()
+        reader = mock.patch.object(client, 'ShareReader').start()
+        reader.return_value.ready.return_value = True
+        client.open_dialog()
+        chooser.assert_not_called()
+        reader.assert_called_once_with(str(movie))
+        self.assertEqual(self.start_calls(), [mock.call('start', backend='share', address='192.0.2.12')])
+        table[self.root] = ('other', '192.0.2.12')
+        client.open_dialog()
+        self.assertEqual(len(self.start_calls()), 1)
+        self.dialog.ok.assert_called_with('33620', '33784')
+
+    def test_cancel_file_choice_does_not_read_or_search(self):
+        self.dialog.yesnocustom.return_value = 1
+        self.dialog.select.return_value = -1
+        with mock.patch.object(client, 'choose_file') as chooser:
+            client.open_dialog()
+            chooser.assert_not_called()
+        self.dialog.browse.assert_not_called()
+        self.assertEqual(self.start_calls(), [])
+
+    def test_cancel_kernel_mount_lookup_never_pauses_or_starts_reader(self):
+        self.dialog.yesnocustom.return_value = 1
+        self.dialog.select.return_value = 1
+        self.dialog.browse.return_value = '/storage/mount/film.mkv'
+        client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = True
+        with mock.patch.object(client, 'mounted_address', side_effect=self.blocked('192.0.2.12')), \
+                mock.patch.object(client, 'pause_playback') as pause, \
+                mock.patch.object(client, 'ShareReader') as reader:
+            client.open_dialog()
+            pause.assert_not_called()
+            reader.assert_not_called()
+        self.assertEqual(self.start_calls(), [])
+
+    def test_slow_measurements_show_stage_rate_and_requirement(self):
+        for stage, label in [('probe', 33812), ('send', 33813), ('receive', 33814), ('share', 33815)]:
+            state = {'phase': 'inconclusive', 'reason': 'too_slow', 'speed_check': stage,
+                     'measured_bps': 123_000_000, 'required_bps': 200_000_000 if stage == 'share' else 800_000_000}
+            if stage == 'share':
+                self.assertEqual(client.share_result_message(state), '33815 123 200')
+                self.assertEqual(client.share_result_message(dict(state, reason='slow_timings')),
+                                 '33815 123 200')
+            else:
+                self.assertEqual(client.result_message(state), '33729\n%d 123 800' % label)
+        self.assertEqual(client.result_message({'phase': 'inconclusive', 'reason': 'too_slow',
+                                                'error': 'old service'}), '33729\nold service')
 
     def test_decline_unreadable_and_local_files_start_nothing(self):
         reader = mock.Mock()

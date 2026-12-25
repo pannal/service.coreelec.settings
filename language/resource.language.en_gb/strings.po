@@ -2020,7 +2020,7 @@ msgid "More info"
 msgstr ""
 
 msgctxt "#33764"
-msgid "Fix Ethernet reads a large video from your network share (SMB or NFS) while it tries Ethernet timings, starting at 31, until it finds a reliable range. It uses the most recently played network video of 1 GB or more, otherwise the largest video in that source, otherwise it asks you to pick one. The file is only read, never changed.[CR][CR]Each timing is checked for packet (CRC) errors and speed. The best working timing is confirmed and saved for every startup. Each timing change makes Ethernet renegotiate the link for a moment. The test usually takes a few minutes and at most about 25. If it is stopped or fails, the previous timing is kept.[CR][CR]The share must be reached through the built-in Ethernet port."
+msgid "Choose a movie yourself or let Fix Ethernet find one on an SMB or NFS share, including shares mounted by CoreELEC. For best results, use a movie of at least 1 GB. Automatic selection checks recently played videos first, then your video sources. The test only reads the file.[CR][CR]The share must use the built-in Ethernet port. The test checks download speed and packet errors. It keeps a working timing and tries other timings only if it detects CRC errors. Ethernet briefly reconnects after each change. If the test stops or fails, the previous timing is kept. Allow up to 25 minutes."
 msgstr ""
 
 msgctxt "#33765"
@@ -2100,7 +2100,7 @@ msgid "Verified by reading a network share."
 msgstr ""
 
 msgctxt "#33784"
-msgid "Pick a movie on an SMB or NFS network share."
+msgid "Pick a movie on an SMB or NFS share. For a mounted share, CoreELEC needs the server’s IPv4 address from the mount."
 msgstr ""
 
 msgctxt "#33785"
@@ -2197,4 +2197,28 @@ msgstr ""
 
 msgctxt "#33809"
 msgid "Warn once per Kodi session if a measurement detects at least three Ethernet CRC errors. During playback, show a notification and offer a fix afterward if errors persist. You can always run Fix Ethernet manually."
+msgstr ""
+
+msgctxt "#33810"
+msgid "Find a movie automatically"
+msgstr ""
+
+msgctxt "#33811"
+msgid "Choose a movie myself"
+msgstr ""
+
+msgctxt "#33812"
+msgid "The download retry reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
+msgstr ""
+
+msgctxt "#33813"
+msgid "The 30-second upload reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
+msgstr ""
+
+msgctxt "#33814"
+msgid "The 30-second download reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
+msgstr ""
+
+msgctxt "#33815"
+msgid "The movie download reached %d Mbit/s. At least %d Mbit/s is required. Nothing changed."
 msgstr ""

@@ -45,6 +45,7 @@ PROMPT_MIN_CRC_ERRORS = 3
 RECOVERY_MENU = ((33637, 'restore'), (33638, 'clear'), (33686, 'manual'))
 MENU = ((33792, 'automatic'), (33793, 'share'), (33794, 'iperf')) + RECOVERY_MENU
 SHARE_RESULT = {'no_timing': 33772, 'no_traffic': 33773, 'too_slow': 33774, 'not_onboard': 33775}
+SPEED_RESULT = {'probe': 33812, 'send': 33813, 'receive': 33814, 'share': 33815}
 HEALTH = {'healthy': 33621, 'corruption': 33622, 'unknown': 33623,
           'insufficient_traffic': 33624, 'link_down': 33625,
           'unsupported': 33626, 'calibrating': 33627, 'reconnecting': 33662}
@@ -352,6 +353,13 @@ def prompt(heading, input_type, default, minimum=1, maximum=65535):
     return dialog.result
 
 
+def speed_message(state):
+    label = SPEED_RESULT.get(state.get('speed_check'))
+    if label and 'measured_bps' in state and 'required_bps' in state:
+        return oe._(label) % (state['measured_bps'] // 1_000_000, state['required_bps'] // 1_000_000)
+    return None
+
+
 def share_result_message(state):
     phase = state['phase']
     if phase == 'complete':
@@ -361,6 +369,10 @@ def share_result_message(state):
     if phase == 'cancelled':
         return oe._(33777)
     reason = state.get('reason')
+    if reason in ('too_slow', 'slow_timings'):
+        speed = speed_message(state)
+        if speed:
+            return speed
     if reason in SHARE_RESULT:
         return oe._(SHARE_RESULT[reason])
     if reason == 'unreachable':
@@ -388,6 +400,9 @@ def result_message(state):
                      'inconclusive': 33666}[state['diagnostic']['state']])
     if phase in ('inconclusive', 'corruption', 'failed'):
         text = oe._({'inconclusive': 33729, 'corruption': 33731, 'failed': 33730}[phase])
+        speed = speed_message(state)
+        if state.get('reason') == 'too_slow' and speed:
+            return text + '\n' + speed
         if state.get('error'):
             text += '\n' + state['error']
         return text
@@ -591,8 +606,61 @@ def masked(path):
     return re.sub(r'(?<=://)[^/@]*@', '***@', path)
 
 
-def is_share(path):
-    return isinstance(path, str) and path.lower().startswith(SHARE_PROTOCOLS)
+def mounts():
+    """Map mountpoints to (mount ID, server IPv4). Local mounts mask network parents."""
+    result = {}
+    try:
+        with open('/proc/self/mountinfo', encoding='utf-8', errors='surrogateescape') as lines:
+            for line in lines:
+                left, _, right = line.partition(' - ')
+                fields, fs = left.split(), right.split()
+                if len(fields) < 6 or len(fs) < 3:
+                    continue
+                root = re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), fields[4])
+                address = None
+                if fs[0] in ('nfs', 'nfs4', 'cifs', 'smb3'):
+                    # addr is the connected server, not clientaddr or the NFS mount daemon.
+                    for option in fs[2].split(','):
+                        if option.startswith('addr='):
+                            try:
+                                address = str(ipaddress.IPv4Address(option[5:]))
+                            except ValueError:
+                                pass
+                result[root] = (fields[0], address)
+    except OSError:
+        return {}
+    return result
+
+
+def mounted_address(path):
+    """Check the selected file's actual mount, following symlinks, in a cancellable worker."""
+    if not path.startswith('/'):
+        return None
+    try:
+        fd = os.open(path, os.O_PATH)
+        try:
+            with open('/proc/self/fdinfo/%d' % fd) as info:
+                mount_id = next((line.split()[1] for line in info if line.startswith('mnt_id:')), None)
+            return next((addr for number, addr in mounts().values() if number == mount_id), None)
+        finally:
+            os.close(fd)
+    except OSError:
+        return None
+
+
+def is_share(path, table):
+    if not isinstance(path, str):
+        return False
+    if not path.startswith('/'):
+        return path.lower().startswith(SHARE_PROTOCOLS)
+    # Keep database filtering free of filesystem access, even for an offline NAS.
+    path = os.path.normpath(path)
+    while path not in table:
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
+    return table[path][1] is not None
 
 
 def file_size(path):
@@ -603,8 +671,8 @@ def file_size(path):
         return 0
 
 
-def recent_share_files(limit=20):
-    """Most recently played SMB/NFS files from Kodi's newest video database, read-only."""
+def recent_share_files(table, limit=20):
+    """Most recently played network files from Kodi's newest video database, read-only."""
     folder = xbmcvfs.translatePath('special://database/')
     try:
         names = os.listdir(folder)
@@ -617,29 +685,30 @@ def recent_share_files(limit=20):
     database = Path(folder, max(found)[1])
     query = ("SELECT path.strPath, files.strFilename FROM files JOIN path ON files.idPath = path.idPath "
              "WHERE files.lastPlayed IS NOT NULL AND files.lastPlayed != '' AND "
-             "(path.strPath LIKE 'smb://%' OR path.strPath LIKE 'nfs://%') "
+             "is_share(path.strPath) "
              "ORDER BY files.lastPlayed DESC LIMIT ?")
     try:
         with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+            db.create_function('is_share', 1, lambda path: is_share(path, table))
             rows = db.execute(query, (limit,)).fetchall()
     except sqlite3.Error as error:
         log.log('Video database unavailable: %s' % error, log.WARNING)
         return []
     return [parent + name for parent, name in rows
             if isinstance(parent, str) and isinstance(name, str) and name and
-            not name.startswith('stack://') and is_share(parent)]
+            not name.startswith('stack://') and is_share(parent + name, table)]
 
 
-def network_sources():
-    """SMB/NFS video source roots from Kodi's sources.xml."""
+def network_sources(table):
+    """Network video source roots from Kodi's sources.xml."""
     try:
         tree = ET.parse(xbmcvfs.translatePath('special://profile/sources.xml'))
     except (OSError, ET.ParseError):
         return []
-    return [node.text for node in tree.findall('./video/source/path') if is_share(node.text)]
+    return [node.text for node in tree.findall('./video/source/path') if is_share(node.text, table)]
 
 
-def largest_video(root, deadline, stop=None):
+def largest_video(root, deadline, table, stop=None):
     """Bounded breadth-first walk of one source; returns the largest video file or None."""
     best, best_size = None, MIN_FOUND_BYTES - 1
     queue, folders, files = [(root, 0)], 0, 0
@@ -647,6 +716,8 @@ def largest_video(root, deadline, stop=None):
         if time.monotonic() > deadline or stop is not None and stop():
             break
         folder, depth = queue.pop(0)
+        if not is_share(folder, table):
+            continue
         folders += 1
         try:
             subfolders, names = xbmcvfs.listdir(folder)
@@ -660,6 +731,8 @@ def largest_video(root, deadline, stop=None):
             if not name.lower().endswith(VIDEO_EXTENSIONS):
                 continue
             files += 1
+            if not is_share(base + name, table):
+                continue
             size = file_size(base + name)
             if size > best_size:
                 best, best_size = base + name, size
@@ -670,7 +743,8 @@ def largest_video(root, deadline, stop=None):
 
 def choose_file(stop=None):
     """Pick a test file: recent network file of 1 GB or more, else the largest video in its source."""
-    recent = recent_share_files()
+    table = mounts()
+    recent = recent_share_files(table)
     deadline = time.monotonic() + SEARCH_LIMITS['seconds']
     for path in recent:
         if stop is not None and stop() or time.monotonic() > deadline:
@@ -679,11 +753,11 @@ def choose_file(stop=None):
             return path
     if stop is not None and stop():
         return None
-    sources = network_sources()
+    sources = network_sources(table)
     owners = [root for path in recent for root in sources if path.startswith(root)]
     deadline = time.monotonic() + SEARCH_LIMITS['seconds']
     for root in dict.fromkeys(owners + sources):
-        found = largest_video(root, deadline, stop)
+        found = largest_video(root, deadline, table, stop)
         if found is not None:
             return found
         if time.monotonic() > deadline:
@@ -802,7 +876,7 @@ def pause_playback():
 
 @log.log_function()
 def open_dialog():
-    """One-tap Fix Ethernet: read a movie from the user's share while timings are tried."""
+    """Read an automatically or manually selected network movie while timings are tried."""
     reader = None
     try:
         status = request('status')
@@ -821,22 +895,37 @@ def open_dialog():
             if choice != 1:
                 return
             break
-        searching = xbmcgui.DialogProgress()
-        searching.create(oe._(TITLE), oe._(33768))
-        stop = threading.Event()
-        try:
-            finished, path = background(lambda: choose_file(stop.is_set), searching.iscanceled)
-            finished = finished and not searching.iscanceled()
-        finally:
-            stop.set()
-            searching.close()
-        if not finished:
+        selection = dialog.select(oe._(33765), [oe._(33810), oe._(33811)], preselect=0)
+        if selection not in (0, 1):
             return
+        path = None
+        if selection == 0:
+            searching = xbmcgui.DialogProgress()
+            searching.create(oe._(TITLE), oe._(33768))
+            stop = threading.Event()
+            try:
+                finished, path = background(lambda: choose_file(stop.is_set), searching.iscanceled)
+                finished = finished and not searching.iscanceled()
+            finally:
+                stop.set()
+                searching.close()
+            if not finished:
+                return
         if path is None:
             path = dialog.browse(1, oe._(33765), 'video')
             if not path:
                 return
-            if not is_share(path):
+        address = None
+        if not path.lower().startswith(SHARE_PROTOCOLS):
+            checking = xbmcgui.DialogProgress()
+            checking.create(oe._(TITLE), oe._(33768))
+            try:
+                finished, address = background(lambda: mounted_address(path), checking.iscanceled)
+            finally:
+                checking.close()
+            if not finished:
+                return
+            if not address:
                 dialog.ok(oe._(TITLE), oe._(33784))
                 return
         log.log('Fix Ethernet test file: %s' % masked(path), log.INFO)
@@ -846,10 +935,10 @@ def open_dialog():
         opening = xbmcgui.DialogProgress()
         opening.create(oe._(TITLE), oe._(33768))
         cancelled = latched(opening.iscanceled)
-        address = None
         try:
+            finished = True
             ready = reader.ready(cancelled=cancelled)
-            if ready and not cancelled():
+            if ready and address is None and not cancelled():
                 # NetBIOS-only names may not resolve; the service then skips its route check.
                 finished, address = background(lambda: share_address(path), cancelled)
             if ready and (not finished or cancelled()):
