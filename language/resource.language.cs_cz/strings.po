@@ -1416,5 +1416,5 @@ msgid "Finished update of /flash/dtb.img.[CR]A reboot is now required!"
 msgstr "Dokončena aktualizace /flash/dtb.img.[CR]Nyní je vyžadován restart!"
 
 msgctxt "#33524"
-msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Please enter confirmation code '%s'"
-msgstr "[COLOR red]Opravdu chcete změnit tuto hodnotu?[/COLOR][CR]Zadejte prosím potvrzovací kód '%s'"
+msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Enter code '%s' to confirm"
+msgstr "[COLOR red]Opravdu změnit tuto hodnotu?[/COLOR][CR]Potvrzovací kód: '%s'"

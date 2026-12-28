@@ -1373,7 +1373,7 @@ msgid "Finished update of /flash/dtb.img.[CR]A reboot is now required!"
 msgstr "已完成 /flash/dtb.img的更新。[CR]现在需要重新启动！"
 
 msgctxt "#33524"
-msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Please enter confirmation code '%s'"
+msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Enter code '%s' to confirm"
 msgstr "[COLOR red]您确定要更改此值吗？[/COLOR][CR]请输入确认代码'%s'"
 
 msgctxt "#33525"

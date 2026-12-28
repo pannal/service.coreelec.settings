@@ -1377,8 +1377,8 @@ msgid "Finished update of /flash/dtb.img.[CR]A reboot is now required!"
 msgstr "Finalizada la actualización de /flash/dtb.img.[CR]¡Se requiere un reinicio!"
 
 msgctxt "#33524"
-msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Please enter confirmation code '%s'"
-msgstr "[COLOR red]¿Está seguro de que desea cambiar este valor?[/COLOR][CR]Por favor, introduzca el código de confirmación '%s'"
+msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Enter code '%s' to confirm"
+msgstr "[COLOR red]¿Desea cambiar este valor?[/COLOR][CR]Código de confirmación: '%s'"
 
 
 msgctxt "#33525"
