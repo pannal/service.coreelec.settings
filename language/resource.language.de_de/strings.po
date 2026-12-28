@@ -1592,8 +1592,8 @@ msgid "Finished update of /flash/dtb.img.[CR]A reboot is now required!"
 msgstr "Aktualisierung von /flash/dtb.img abgeschlossen.[CR]Ein Neustart ist jetzt erforderlich!"
 
 msgctxt "#33524"
-msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Please enter confirmation code '%s'"
-msgstr "[COLOR red]Diesen Wert wirklich ändern?[/COLOR][CR]Bitte Bestätigungscode '%s' eingeben"
+msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Enter code '%s' to confirm"
+msgstr "[COLOR red]Diesen Wert wirklich ändern?[/COLOR][CR]Bestätigungscode: '%s'"
 
 msgctxt "#33525"
 msgid "Terminal sharing"

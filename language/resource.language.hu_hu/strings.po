@@ -1358,5 +1358,5 @@ msgid "Finished update of /flash/dtb.img.[CR]A reboot is now required!"
 msgstr "A /flash/dtb.img frissítése befejeződött.[CR]Most újra kell indítani az eszközt!"
 
 msgctxt "#33524"
-msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Please enter confirmation code '%s'"
-msgstr "[COLOR red]Biztosan módosítja ezt az értéket?[/COLOR][CR]Kérjük, írja be a megerősítő kódot: „%s”"
+msgid "[COLOR red]Are you sure to change this value?[/COLOR][CR]Enter code '%s' to confirm"
+msgstr "[COLOR red]Biztosan módosítja ezt az értéket?[/COLOR][CR]Megerősítő kód: „%s”"
