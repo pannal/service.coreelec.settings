@@ -1551,6 +1551,26 @@ msgctxt "#914"
 msgid "May improve built-in Wi-Fi speeds. Higher CPU use can affect playback. Restart CoreELEC to apply."
 msgstr ""
 
+msgctxt "#32538"
+msgid "Power button action"
+msgstr ""
+
+msgctxt "#915"
+msgid "What the remote's power button does while CoreELEC is running. Sleep suspends the device and Shutdown powers it off. Nothing ignores the button. Waking with the remote depends on the device."
+msgstr ""
+
+msgctxt "#32539"
+msgid "Nothing"
+msgstr ""
+
+msgctxt "#32540"
+msgid "Sleep"
+msgstr ""
+
+msgctxt "#32541"
+msgid "Shutdown"
+msgstr ""
+
 msgctxt "#33534"
 msgid "Wi-Fi throughput setting saved.[CR]Restart CoreELEC to apply it."
 msgstr ""

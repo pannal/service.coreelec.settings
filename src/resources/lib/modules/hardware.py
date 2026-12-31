@@ -30,6 +30,23 @@ class hardware:
         'odroid_c4',
     ]
 
+    # (logind HandlePowerKey=, label, Kodi keymap action). Kodi grabs the
+    # input devices while it runs, so its keymap handles the power key of
+    # keyboards, IR remotes and CEC; logind only sees the key when Kodi is
+    # not running. 'poweroff' is the image default (logind.conf and Kodi's
+    # own keymaps), so it needs no override files.
+    power_key_actions = [
+        ('ignore', 32539, 'noop'),
+        ('suspend', 32540, 'Suspend()'),
+        ('poweroff', 32541, None),
+    ]
+    power_key_default = 'poweroff'
+    power_key_logind_conf = '/storage/.config/logind.conf.d/coreelec-power-key.conf'
+    # Kodi loads user keymaps in name order and later files win, so this name
+    # sorts after keyboard.xml, remote.xml and gen.xml.
+    power_key_keymap = '/storage/.kodi/userdata/keymaps/zz-coreelec-power-key.xml'
+    power_state = '/sys/power/state'
+
     remotes = [
         {
             "name": "Hardkernel",
@@ -183,6 +200,16 @@ class hardware:
                             'value': '0',
                             'action': 'set_usbpower',
                             'type': 'bool',
+                            },
+                        'power_key': {
+                            'order': 5,
+                            'name': 32538,
+                            'InfoText': 915,
+                            'value': self.power_key_default,
+                            'action': 'set_power_key',
+                            'type': 'multivalue',
+                            'values': [self.power_key_default],
+                            'keep_order': True,
                             },
                         },
                     },
@@ -533,7 +560,8 @@ class hardware:
         try:
             self.oe.dbg_log('hardware::load_values', 'enter_function', 0)
             self.load_wifi_throughput()
-            hide_power_section = True
+            self.load_power_key()
+            hide_power_section = False
 
             if not os.path.exists('/sys/class/fan'):
                 self.struct['fan']['hidden'] = 'true'
@@ -881,6 +909,105 @@ class hardware:
             self.oe.dbg_log('hardware::set_usbpower', 'exit_function', 0)
         except Exception as e:
             self.oe.dbg_log('hardware::set_usbpower', 'ERROR: (%s)' % repr(e), 4)
+        finally:
+            self.oe.set_busy(0)
+
+    def load_power_key(self):
+        setting = self.struct['power']['settings']['power_key']
+        setting['value'] = self.read_power_key()
+        setting['values'] = ['%s###%s' % (self.oe._(label), action)
+                             for action, label, _ in self.power_key_actions
+                             if action != 'suspend' or setting['value'] == 'suspend'
+                             or self.can_suspend()]
+
+    def can_suspend(self):
+        try:
+            with open(self.power_state) as state:
+                states = state.read().split()
+        except (OSError, ValueError):
+            return False
+        return 'mem' in states or 'freeze' in states
+
+    def read_power_key(self):
+        actions = [action for action, _, _ in self.power_key_actions]
+        try:
+            with open(self.power_key_logind_conf) as conf:
+                for line in conf:
+                    key, _, value = line.strip().partition('=')
+                    if key.strip() == 'HandlePowerKey' and value.strip() in actions:
+                        return value.strip()
+        except (OSError, ValueError):
+            pass
+        return self.power_key_default
+
+    def write_power_key(self, action):
+        kodi_actions = {logind: kodi for logind, _, kodi in self.power_key_actions}
+        if action not in kodi_actions:
+            raise ValueError('unsupported power key action %r' % action)
+        kodi = kodi_actions[action]
+        files = {self.power_key_logind_conf: None, self.power_key_keymap: None}
+        if kodi is not None:
+            files[self.power_key_logind_conf] = (
+                '# Written by CoreELEC Settings > Hardware > Power\n'
+                '[Login]\nHandlePowerKey=%s\n' % action).encode('utf-8')
+            files[self.power_key_keymap] = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<!-- Written by CoreELEC Settings > Hardware > Power -->\n'
+                '<keymap>\n  <global>\n'
+                '    <keyboard>\n      <power>%s</power>\n    </keyboard>\n'
+                '    <remote>\n      <power>%s</power>\n    </remote>\n'
+                '  </global>\n</keymap>\n' % (kodi, kodi)).encode('utf-8')
+        previous = {path: self.read_file(path) for path in files}
+        try:
+            for path, content in files.items():
+                self.replace_file(path, content)
+        except Exception:
+            for path, content in previous.items():
+                try:
+                    self.replace_file(path, content)
+                except OSError:
+                    pass
+            raise
+
+    @staticmethod
+    def read_file(path):
+        # Bytes, so a damaged file can still be snapshotted and replaced.
+        try:
+            with open(path, 'rb') as current:
+                return current.read()
+        except FileNotFoundError:
+            return None
+
+    @staticmethod
+    def replace_file(path, content):
+        if content is None:
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + '.tmp'
+        with open(tmp, 'wb') as new:
+            new.write(content)
+        os.replace(tmp, path)
+
+    def set_power_key(self, listItem=None):
+        try:
+            self.oe.dbg_log('hardware::set_power_key', 'enter_function', 0)
+            self.oe.set_busy(1)
+            if not listItem == None:
+                # Save the choice only once both override files are in place.
+                self.write_power_key(listItem.getProperty('value'))
+                self.set_value(listItem)
+                if subprocess.call(['systemctl', 'reload', 'systemd-logind']) != 0:
+                    self.oe.dbg_log('hardware::set_power_key',
+                                    'systemd-logind reload failed; the action applies '
+                                    'to logind after a restart', 4)
+                xbmc.executebuiltin('Action(reloadkeymaps)')
+            self.oe.dbg_log('hardware::set_power_key', 'exit_function', 0)
+        except Exception as e:
+            self.oe.dbg_log('hardware::set_power_key', 'ERROR: (%s)' % repr(e), 4)
         finally:
             self.oe.set_busy(0)
 
