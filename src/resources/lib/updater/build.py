@@ -94,6 +94,12 @@ class Build:
         text = str(self.timestamp)
         return text[-4:] if len(text) == 14 else ''
 
+    def progress_label(self):
+        """Keep the build on one line above the transfer rate and ETA."""
+        if self.serial and re.fullmatch(r'[A-Za-z0-9._-]{1,16}', self.tag):
+            return f'{self.tag} {str(self.timestamp)[-6:]}'
+        return format_stamp(self.timestamp)
+
     def label(self, serial=False):
         """Picker row: 'T4c_dev   2026-07-24 16:13   253.9 MB'.
 

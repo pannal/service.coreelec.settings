@@ -629,6 +629,41 @@ class InstallTestCase(UpdatesTestCase):
 
 class TestInstall(InstallTestCase):
 
+    def test_download_progress_keeps_build_speed_and_eta_on_three_lines(self):
+        # Load the actual dialog without starting oe's Kodi service.
+        import ast
+        import time
+        from pathlib import Path
+        from unittest.mock import Mock
+        source = (Path(__file__).resolve().parents[1] / 'src/oe.py').read_text()
+        dialog = next(c for c in ast.parse(source).body
+                      if isinstance(c, ast.ClassDef) and c.name == 'ProgressDialog')
+        gui = Mock()
+        gui.DialogProgress.return_value.iscanceled.return_value = False
+        ns = {'xbmcgui': gui, '_': str, 'time': time}
+        exec(compile(ast.Module(body=[dialog], type_ignores=[]), 'oe.py', 'exec'), ns)
+        self.oe.ProgressDialog = ns['ProgressDialog']
+        provider = FakeProvider([self.entry], payload=self.payload)
+        kodi_stubs.FakeDialog.yesno_answers = [False]
+        self.assertTrue(self.module.install(self.entry, provider, silent=False))
+        view = gui.DialogProgress.return_value
+        self.assertEqual(view.create.call_args.args[1].split('\n')[0], 'T4c_dev 161307')
+        self.assertTrue(view.update.called)
+        for call in view.update.call_args_list:
+            build, speed, eta = call.args[1].split('\n')
+            self.assertEqual(build, 'T4c_dev 161307')
+            self.assertIn('KB/s', speed)
+            self.assertTrue(eta.endswith(' s'))
+        self.assertEqual(self.staged(), [NEWEST])
+
+        copy = self.oe.ProgressDialog()
+        copy.open()
+        copy.setSource('/tmp/other.zip')
+        copy.setSize(1)
+        copy.sample(b'x')
+        copy.update(b'x')
+        self.assertEqual(view.update.call_args.args[1].split('\n')[0], '32181: other.zip')
+
     def test_verified_build_is_staged_for_the_next_boot(self):
         provider = FakeProvider([self.entry], payload=self.payload)
         kodi_stubs.FakeDialog.yesno_answers = [False]      # decline the reboot

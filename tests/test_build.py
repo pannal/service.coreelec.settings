@@ -22,6 +22,14 @@ LOCAL_TAR = 'CoreELEC-Amlogic-ng.arm-21.3-Omega_p3i_t3c-dev_20260724030150.tar'
 RUNNING_VERSION = '21.3-Omega_p3i_T4b_20260719042311'
 
 
+class TestProgressLabel(unittest.TestCase):
+    def test_compact_build_or_timestamp(self):
+        self.assertEqual(build_mod.make_build(GITHUB_TAR, None).progress_label(), 'T4b 001258')
+        for tag in ('', 'long' * 10, 'first\nsecond', '[CR]'):
+            build = build_mod.Build(MEGA_TAR, 20260724161307, tag)
+            self.assertEqual(build.progress_label(), '2026-07-24 16:13')
+
+
 class TestIsBuild(unittest.TestCase):
 
     def test_accepts_tars_from_every_source(self):

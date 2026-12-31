@@ -634,8 +634,6 @@ class updates:
             os.close(handle)
 
             progress = self.oe.ProgressDialog()
-            # ProgressDialog.update() splits source on '/', so it needs one.
-            progress.setSource('%s/%s' % (self.current_channel(), entry.name))
 
             cancelled = False
             try:
@@ -652,7 +650,7 @@ class updates:
             try:
                 progress.setSize(stream.size or entry.size)
                 if not silent:
-                    progress.open()
+                    progress.open(line1=entry.progress_label())
 
                 with open(temp_path, 'wb') as target:
                     while not (progress.iscanceled() or self.oe.xbmcm.abortRequested()):

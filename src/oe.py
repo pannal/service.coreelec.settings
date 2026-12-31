@@ -229,13 +229,14 @@ class ProgressDialog:
         return self.speed
 
     def open(self, heading='CoreELEC', line1='', line2='', line3=''):
+        self.line1 = line1
         self.dialog = xbmcgui.DialogProgress()
         self.dialog.create(heading, '%s\n%s\n%s' % (line1, line2, line3))
         self.reset()
 
     def update(self, chunk):
         if self.dialog and self.needsUpdate(chunk):
-            line1 = '%s: %s' % (self.label1, self.source.rsplit('/', 1)[1])
+            line1 = self.line1 or '%s: %s' % (self.label1, self.source.rsplit('/', 1)[1])
             line2 = '%s: %s KB/s' % (self.label2, f'{self.speed:,}')
             line3 = '%s: %d m %d s' % (self.label3, self.minutes, self.seconds)
             self.dialog.update(self.percent, '%s\n%s\n%s' % (line1, line2, line3))
