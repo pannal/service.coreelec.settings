@@ -1054,6 +1054,13 @@ class EthernetDialogTests(unittest.TestCase):
             self.assertEqual(re.findall(r'%[a-z]', german[number][1]),
                              re.findall(r'%[a-z]', english[number][0]), number)
         self.assertIn('25 minutes', english[33761][0])
+        for message, duration in ((33812, 5), (33814, 30)):
+            for text in (english[message][0], german[message][1]):
+                self.assertRegex(text, r'iperf3 -c SERVER -p PORT -R -t %d\b' % duration)
+                self.assertIn('CRC', text)
+        for text in (english[33813][0], german[33813][1]):
+            self.assertNotIn('-R', text)
+            self.assertIn('CRC', text)
         for number in (33639, 33643, 33667, 33723, 33764):
             self.assertNotIn('disconnect', english[number][0], number)
         self.assertNotIn('many times', english[33764][0])

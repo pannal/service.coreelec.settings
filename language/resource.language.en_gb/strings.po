@@ -2208,15 +2208,15 @@ msgid "Choose a movie myself"
 msgstr ""
 
 msgctxt "#33812"
-msgid "The download retry reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
+msgid "Download (5 s) %d Mbit/s, minimum %d Mbit/s. No new CRC errors.[CR]Compare on this box with iperf3 -c SERVER -p PORT -R -t 5"
 msgstr ""
 
 msgctxt "#33813"
-msgid "The 30-second upload reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
+msgid "The 30-second upload reached %d Mbit/s. At least %d Mbit/s is required. No new Ethernet CRC errors."
 msgstr ""
 
 msgctxt "#33814"
-msgid "The 30-second download reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
+msgid "Download (30 s) %d Mbit/s, minimum %d Mbit/s. No new CRC errors.[CR]Compare on this box with iperf3 -c SERVER -p PORT -R -t 30"
 msgstr ""
 
 msgctxt "#33815"

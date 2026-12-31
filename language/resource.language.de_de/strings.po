@@ -2296,16 +2296,16 @@ msgid "Choose a movie myself"
 msgstr "Film selbst auswählen"
 
 msgctxt "#33812"
-msgid "The download retry reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
-msgstr "Der zweite Downloadversuch erreichte %d Mbit/s. Erforderlich sind mindestens %d Mbit/s. Es wurden keine Paketfehler festgestellt."
+msgid "Download (5 s) %d Mbit/s, minimum %d Mbit/s. No new CRC errors.[CR]Compare on this box with iperf3 -c SERVER -p PORT -R -t 5"
+msgstr "Download (5 s) %d Mbit/s, mindestens %d Mbit/s erforderlich. Keine neuen CRC-Fehler.[CR]Zum Vergleich auf dieser Box iperf3 -c SERVER -p PORT -R -t 5 ausführen."
 
 msgctxt "#33813"
-msgid "The 30-second upload reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
-msgstr "Der 30-sekündige Upload erreichte %d Mbit/s. Erforderlich sind mindestens %d Mbit/s. Es wurden keine Paketfehler festgestellt."
+msgid "The 30-second upload reached %d Mbit/s. At least %d Mbit/s is required. No new Ethernet CRC errors."
+msgstr "Der 30-sekündige Upload erreichte %d Mbit/s. Erforderlich sind mindestens %d Mbit/s. Keine neuen Ethernet-CRC-Fehler."
 
 msgctxt "#33814"
-msgid "The 30-second download reached %d Mbit/s. At least %d Mbit/s is required. No packet errors were detected."
-msgstr "Der 30-sekündige Download erreichte %d Mbit/s. Erforderlich sind mindestens %d Mbit/s. Es wurden keine Paketfehler festgestellt."
+msgid "Download (30 s) %d Mbit/s, minimum %d Mbit/s. No new CRC errors.[CR]Compare on this box with iperf3 -c SERVER -p PORT -R -t 30"
+msgstr "Download (30 s) %d Mbit/s, mindestens %d Mbit/s erforderlich. Keine neuen CRC-Fehler.[CR]Zum Vergleich auf dieser Box iperf3 -c SERVER -p PORT -R -t 30 ausführen."
 
 msgctxt "#33815"
 msgid "The movie download reached %d Mbit/s. At least %d Mbit/s is required. Nothing changed."
