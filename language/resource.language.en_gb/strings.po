@@ -2222,3 +2222,11 @@ msgstr ""
 msgctxt "#33815"
 msgid "The movie download reached %d Mbit/s. At least %d Mbit/s is required. Nothing changed."
 msgstr ""
+
+msgctxt "#33816"
+msgid "Timing index (0-63)"
+msgstr ""
+
+msgctxt "#33817"
+msgid "Enter a timing index from 0 to 63"
+msgstr ""

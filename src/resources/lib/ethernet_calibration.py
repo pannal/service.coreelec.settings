@@ -96,13 +96,14 @@ def timing_values(status):
     timing = status.get('timing')
     if timing is None:
         return oe._(33647), oe._(33647)
+    maximum = 63 if status.get('max_index') == 63 else 31
     index, state = timing['index'], timing['state']
-    if type(index) is not int or not 0 <= index <= 31 or type(timing['factory']) is not bool:
+    if type(index) is not int or not 0 <= index <= maximum or type(timing['factory']) is not bool:
         raise ValueError('Invalid Ethernet timing status')
     current = oe._(33712 if timing['factory'] else 33711) % index
     profile = status['profile']
     saved = profile.get('configured_index')
-    if saved is not None and (type(saved) is not int or not 0 <= saved <= 31):
+    if saved is not None and (type(saved) is not int or not 0 <= saved <= maximum):
         raise ValueError('Invalid saved Ethernet timing')
     if state == 'pending':
         value, info = oe._(33738), oe._(33744) % current
@@ -246,7 +247,7 @@ class NumericEntry(xbmcgui.WindowXMLDialog):
         self.result = None
         self.minimum = kwargs.get('minimum', 1)
         self.maximum = kwargs.get('maximum', 65535)
-        self.error = 33693 if (self.minimum, self.maximum) == (0, 31) else 33673
+        self.error = {(0, 31): 33693, (0, 63): 33817}.get((self.minimum, self.maximum), 33673)
 
     def onInit(self):
         self.getControl(1).setLabel(oe._(self.heading))
@@ -1043,6 +1044,7 @@ def open_manual_dialog():
             # Recovery path: without status there is no default, but saving must stay possible.
             log.log('Ethernet status for manual timing unavailable: %s' % error, log.WARNING)
             status = None
+        maximum = 63 if status and status.get('max_index') == 63 else 31
         if status is not None:
             if status['busy']:
                 progress()
@@ -1051,13 +1053,13 @@ def open_manual_dialog():
                 xbmcgui.Dialog().ok(oe._(TITLE), oe._(33626))
                 return
             current = (status.get('timing') or {}).get('index', (status.get('profile') or {}).get('index'))
-            default = str(current) if type(current) is int and 0 <= current <= 31 else ''
-        text = prompt(33688, 0, default, minimum=0, maximum=31)
+            default = str(current) if type(current) is int and 0 <= current <= maximum else ''
+        text = prompt(33816 if maximum == 63 else 33688, 0, default, minimum=0, maximum=maximum)
         if text is None:
             return
         index = int(text)
-        if not 0 <= index <= 31:
-            raise ValueError(oe._(33693))
+        if not 0 <= index <= maximum:
+            raise ValueError(oe._(33817 if maximum == 63 else 33693))
         if not xbmcgui.Dialog().yesno(oe._(33686), oe._(33687)):
             return
         send('manual', index=index, consent=True)

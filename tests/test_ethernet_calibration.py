@@ -170,6 +170,16 @@ class EthernetDialogTests(unittest.TestCase):
         self.progress.assert_called_once()
         self.dialog.select.assert_not_called()
 
+    def test_extended_manual_entry_uses_advertised_driver_range(self):
+        self.status.update(max_index=63, timing={'index': 39, 'factory': False, 'state': 'applied'})
+        self.answers(['63'])
+        self.dialog.yesno.return_value = True
+        client.open_manual_dialog()
+        self.numeric.assert_called_once_with('service-CoreELEC-Ethernet-Numeric.xml',
+            'addon-path', 'Default', heading=33816, kind=0, default='39', minimum=0, maximum=63)
+        self.request.assert_called_with('manual', index=63, consent=True)
+        self.progress.assert_called_once()
+
     def test_manual_cancel_and_declined_warning_make_no_change(self):
         for answer in (None, '30'):
             with self.subTest(answer=answer):
@@ -677,6 +687,12 @@ class EthernetDialogTests(unittest.TestCase):
             self.assertNotIn('green', rows['CalibrationHealth'])
             self.status['timing'].update(factory=False, index=31, state='failed')
             self.assertEqual(client.row_values(self.status)['CalibrationTiming'], 'Timing could not be applied')
+
+    def test_extended_timing_status_displays_saved_index(self):
+        self.status.update(max_index=63, timing={'factory': False, 'index': 39, 'state': 'applied'})
+        self.status['profile'].update(configured_index=39, state='applied')
+        with self.english():
+            self.assertEqual(client.row_values(self.status)['CalibrationTiming'], 'Index 39 - Saved')
 
     def test_compact_timing_exact_applied_saved_factory_and_temporary_states(self):
         cases = [
